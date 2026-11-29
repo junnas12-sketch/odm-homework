@@ -114,6 +114,7 @@ input,select,textarea{font:inherit;color:inherit}
 /* 선생님 */
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;align-items:start}
 .panel{background:var(--card);border:0.5px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.panel.wide{grid-column:1/-1;order:-1}
 .panel h2{margin:0;font-size:16px;font-weight:700}
 .panel h2 small{font-weight:400;color:var(--muted);font-size:13px;margin-left:6px}
 .row{display:flex;flex-wrap:wrap;gap:10px}
@@ -131,6 +132,20 @@ th{font-size:12px;color:var(--muted);font-weight:500;border-bottom-color:var(--l
 tr.click{cursor:pointer}tr.click:hover{background:var(--accent-soft)}
 .box{background:var(--bg);border:1px dashed var(--line);border-radius:12px;padding:12px 14px;font-size:14px}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--accent);color:var(--accent-fg);padding:10px 16px;border-radius:12px;font-size:14px;z-index:50;max-width:90vw}
+.pgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;align-items:start}
+.pg{border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--card)}
+.pg h4{margin:0 0 6px;display:flex;justify-content:space-between;align-items:baseline;gap:4px;font-size:13px}
+.pg h4 small{font-size:11px;font-weight:500;color:var(--muted)}
+.pg h4 small.bad{color:var(--or-text)}
+.pgb{display:grid;grid-template-columns:1fr 1fr;gap:5px;align-items:start}
+.pgc{display:flex;flex-direction:column;gap:5px}
+.pq{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:54px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);font:inherit;font-size:12px;cursor:pointer;padding:2px}
+.pq b{font-size:20px;font-weight:500;line-height:1.2}
+.pq.x{background:var(--bad-soft);color:var(--bad);border-color:var(--or-line);font-weight:700}
+.pq.c{border:1px dashed var(--om-line)}
+.pq.no{color:var(--muted);opacity:.45;cursor:default}
+.pq[aria-pressed="true"]{outline:2px solid var(--orange);outline-offset:1px}
+.pgd{grid-column:1/-1;border:1px solid var(--or-line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;overflow-wrap:anywhere}
 .det div.r{display:grid;grid-template-columns:40px 1fr 110px;gap:8px;padding:6px 0;border-bottom:1px solid var(--line2);overflow-wrap:anywhere}
 .center{max-width:380px;margin:40px auto;display:flex;flex-direction:column;gap:14px}
 .center h1{margin:0;font-family:var(--disp);font-weight:400;font-size:28px}
@@ -210,6 +225,7 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--accent-soft)}
 <div class="wrap" id="app"></div>
 <div id="toast" class="toast" hidden></div>
 <script src="config.js"></script>
+<script src="pages.js?v=1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -515,7 +531,7 @@ function tHw(){
     <div class="fld">학생 따로 더하기 (선택, 여러 명은 Ctrl이나 Command를 누르고 선택)<select id="ns" multiple size="5">${d.classes.map(c=>`<optgroup label="${esc(c.name)}">${d.students.filter(s=>s.class_id===c.id&&s.active).map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')}</optgroup>`).join('')}</select></div>
     <button class="btn" id="mk" ${d.books.length?'':'disabled'}>숙제 내기</button>
     ${d.books.length?'':'<div class="meta">교재 탭에서 교재를 먼저 올려 주세요.</div>'}</div>
-   <div class="panel"><h2>숙제별 현황<small>줄을 누르면 학생별 결과</small></h2>
+   <div class="panel ${Te.aid&&Te.sid?'wide':''}"><h2>숙제별 현황<small>줄을 누르면 학생별 결과</small></h2>
     <div class="tw"><table><thead><tr><th>숙제</th><th>대상</th><th>마감</th><th>제출</th></tr></thead><tbody>${list||'<tr><td colspan="4">아직 낸 숙제가 없어요.</td></tr>'}</tbody></table></div>
     ${Te.aid?tDetail(Te.aid):'<div class="meta">숙제 줄을 눌러 보세요.</div>'}</div></div>`;
 }
@@ -529,6 +545,36 @@ function tDetail(aid){
    <button class="btn sm line" data-delhw="${a.id}" style="align-self:flex-start">이 숙제 지우기</button>
    ${Te.sid?tStudentPanel(a,Te.sid):''}`;
 }
+function givenText(g,n){
+  const it=g.items[n]||{}, raw=g.answers[n];
+  return isAuto(it)?(Array.isArray(raw)?(raw.some(x=>x)?raw.map(x=>x||'비움').join(' / '):'비워 둠'):(raw||'비워 둠')):'선생님 확인 문항';
+}
+function segHTML(g,n){
+  const v=g.r[n];
+  return `<span class="seg"><button class="pill ${v==='o'?'ok':''}" data-set="${n}|o" aria-pressed="${v==='o'}">맞음</button> <button class="pill ${v==='x'?'bad':''}" data-set="${n}|x" aria-pressed="${v==='x'}">틀림</button></span>${v==='c'?' <span class="meta">확인 필요</span>':''}${g.ov[n]?' <span class="meta">수정함</span>':''}`;
+}
+/* 교재의 쪽 배치 그대로 보여 주는 채점 화면 */
+function pageView(pos,g){
+  const byPage={};
+  Object.keys(pos).forEach(n=>{const [pg,col]=pos[n]; (byPage[pg]=byPage[pg]||[[],[]])[col].push(+n);});
+  const graded=Object.keys(g.r).map(Number);
+  const pages=[...new Set(graded.filter(n=>pos[n]).map(n=>pos[n][0]))].sort((x,y)=>x-y);
+  const MARK={o:'○',x:'／',c:'?'}, NAME={o:'맞음',x:'틀림',c:'선생님 확인'};
+  const cell=n=>{const v=g.r[n];
+    if(!v) return `<span class="pq no">${n}번<b>–</b></span>`;
+    return `<button type="button" class="pq ${v}" data-pick="${n}" aria-pressed="${Te.pick==n}" aria-label="${n}번 ${NAME[v]}">${n}번<b>${MARK[v]}</b></button>`;};
+  const shown=pages.filter(pg=>{ if(!Te.onlyBad) return true; return byPage[pg].flat().some(n=>g.r[n]&&g.r[n]!=='o'); });
+  const cards=shown.map(pg=>{
+    const cols=byPage[pg].map(c=>c.sort((x,y)=>x-y)); const mine=cols.flat().filter(n=>g.r[n]);
+    const nx=mine.filter(n=>g.r[n]==='x').length, nc=mine.filter(n=>g.r[n]==='c').length;
+    const sum=nx||nc?`<small class="bad">${[nx?'틀림 '+nx:'',nc?'확인 '+nc:''].filter(Boolean).join(', ')}</small>`:'<small>모두 맞음</small>';
+    let html=`<div class="pg"><h4>${pg}쪽${sum}</h4><div class="pgb">${cols.map(c=>`<div class="pgc">${c.map(cell).join('')}</div>`).join('')}</div></div>`;
+    const k=Te.pick;
+    if(k&&g.r[k]&&pos[k]&&pos[k][0]===pg){ const it=g.items[k]||{};
+      html+=`<div class="pgd"><b>${k}번 (${pg}쪽)</b><span>학생 답: ${esc(givenText(g,k))}<br><span class="meta">정답 ${esc(it.answer||'')} (${esc(it.tag||'')})</span></span><span>${segHTML(g,k)}</span></div>`; }
+    return html;}).join('');
+  return cards?`<div class="pgs">${cards}</div>`:'<div class="meta">틀리거나 확인할 문항이 없어요.</div>';
+}
 function tStudentPanel(a,sid){
   const e=tEff(a,sid), s=tSub(a,sid);
   const ov=`<div class="box"><b>${esc(sName(sid))} 학생만 바꾸기</b>
@@ -540,12 +586,20 @@ function tStudentPanel(a,sid){
   const g=Te.grade; if(!g||g.key!==a.id+'|'+sid) return `<div class="meta">채점 내용을 불러오는 중이에요...</div>`;
   const rows=Object.keys(g.r).sort((x,y)=>x-y).map(n=>{const it=g.items[n]||{}; const v=g.r[n];
     const lab=v==='o'?'맞음':v==='x'?'틀림':'확인 필요', cl=v==='o'?'ok':v==='x'?'bad':'warn';
-    const raw=g.answers[n]; const given=isAuto(it)?(Array.isArray(raw)?(raw.some(x=>x)?raw.map(x=>x||'비움').join(' / '):'비워 둠'):(raw||'비워 둠')):'선생님 확인 문항';
+    const given=givenText(g,n);
     return `<div class="r"><b>${n}</b><span>${esc(given)}<br><span class="meta">정답 ${esc(it.answer)} (${esc(it.tag||'')})</span></span><span><span class="seg"><button class="pill ${v==='o'?'ok':''}" data-set="${n}|o" aria-pressed="${v==='o'}">맞음</button> <button class="pill ${v==='x'?'bad':''}" data-set="${n}|x" aria-pressed="${v==='x'}">틀림</button></span>${v==='c'?' <span class="meta">확인 필요</span>':''}${g.ov[n]?' <span class="meta">수정함</span>':''}</span></div>`;}).join('');
   const sc=countR(g.r);
+  const pos=(window.ODM_PAGES||{})[a.book_name];
+  const byPageView=pos&&Te.view!=='list';
+  const nums=v=>Object.keys(g.r).filter(n=>g.r[n]===v).sort((x,y)=>x-y).join(', ');
+  const tabs=pos?`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm ${byPageView?'':'line'}" data-view="page">교재 쪽 보기</button><button class="btn sm ${byPageView?'line':''}" data-view="list">목록 보기</button>${byPageView?`<button class="btn sm ${Te.onlyBad?'':'line'}" data-onlybad="1" aria-pressed="${!!Te.onlyBad}">틀린 쪽만</button>`:''}</div>`:'';
+  const summary=`<div class="meta">틀린 번호: ${nums('x')||'없음'}${nums('c')?`<br>선생님 확인: ${nums('c')}`:''}</div>`;
+  const body=byPageView
+    ?`<div class="meta">○ 맞음, ／ 틀림, ? 선생님 확인. 번호를 누르면 답을 보고 채점을 고칠 수 있어요.</div>${pageView(pos,g)}`
+    :`<div class="meta">문항마다 맞음 또는 틀림을 눌러 채점을 고칠 수 있어요. 선생님 확인 문항도 여기서 채점해요.</div>
+   <div class="det" style="max-height:360px;overflow:auto">${rows}</div>`;
   return `<h2 style="margin-top:6px">${esc(sName(sid))} 채점 확인<small>${sc.ok} / ${sc.tot}${sc.chk?`, 확인 필요 ${sc.chk}`:''}</small></h2>
-   <div class="meta">문항마다 맞음 또는 틀림을 눌러 채점을 고칠 수 있어요. 선생님 확인 문항도 여기서 채점해요.</div>
-   <div class="det" style="max-height:360px;overflow:auto">${rows}</div>
+   ${summary}${tabs}${body}
    <button class="btn sec" data-note="1">이 학생 오답 노트 만들기</button>${ov}`;
 }
 function countR(r){let ok=0,tot=0,chk=0;Object.values(r).forEach(v=>{if(v==='c')chk++;else{tot++;if(v==='o')ok++;}});return {ok,tot,chk};}
@@ -899,7 +953,10 @@ function bind(){
   const nc=$('#nclose'); if(nc) nc.onclick=()=>{Te.note=null;render();};
   const mk=$('#mk'); if(mk) mk.onclick=newHw;
   $$('[data-open]').forEach(r=>r.onclick=()=>{Te.aid=r.dataset.open;Te.sid=null;Te.grade=null;render();});
-  $$('[data-stu]').forEach(r=>r.onclick=async()=>{Te.sid=r.dataset.stu;Te.grade=null;render();
+  $$('[data-view]').forEach(b=>b.onclick=()=>{Te.view=b.dataset.view;render();});
+  $$('[data-onlybad]').forEach(b=>b.onclick=()=>{Te.onlyBad=!Te.onlyBad;render();});
+  $$('[data-pick]').forEach(b=>b.onclick=()=>{Te.pick=Te.pick==b.dataset.pick?null:b.dataset.pick;render();});
+  $$('[data-stu]').forEach(r=>r.onclick=async()=>{Te.sid=r.dataset.stu;Te.grade=null;Te.pick=null;render();
     const a=Te.d.assignments.find(x=>x.id===Te.aid), s=tSub(a,Te.sid); if(s&&s.done&&a.book_id){try{await loadGrade(a,Te.sid);render();}catch(e){toast(errMsg(e));}}});
   $$('[data-set]').forEach(b=>b.onclick=()=>{const [n,v]=b.dataset.set.split('|');toggleGrade(n,v);});
   const nb=$('[data-note]'); if(nb) nb.onclick=()=>buildNote(Te.d.assignments.find(x=>x.id===Te.aid),Te.sid);
