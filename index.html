@@ -146,6 +146,13 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--accent-soft)}
 .pq.no{color:var(--muted);opacity:.45;cursor:default}
 .pq[aria-pressed="true"]{outline:2px solid var(--orange);outline-offset:1px}
 .pgd{grid-column:1/-1;border:1px solid var(--or-line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;overflow-wrap:anywhere}
+.pq small{font-size:10px;line-height:1.2;text-align:center}
+.subs{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.sub{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid var(--line2);overflow-wrap:anywhere}
+.sub>span:first-child{flex:1 1 160px;min-width:0}
+.sub .pill[aria-pressed="true"]{outline:2px solid currentColor;font-weight:700}
+.sub .pill.ok[aria-pressed="true"]{background:var(--fg);color:var(--card);outline-color:var(--fg)}
+.subf{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .det div.r{display:grid;grid-template-columns:40px 1fr 110px;gap:8px;padding:6px 0;border-bottom:1px solid var(--line2);overflow-wrap:anywhere}
 .center{max-width:380px;margin:40px auto;display:flex;flex-direction:column;gap:14px}
 .center h1{margin:0;font-family:var(--disp);font-weight:400;font-size:28px}
@@ -553,6 +560,23 @@ function segHTML(g,n){
   const v=g.r[n];
   return `<span class="seg"><button class="pill ${v==='o'?'ok':''}" data-set="${n}|o" aria-pressed="${v==='o'}">맞음</button> <button class="pill ${v==='x'?'bad':''}" data-set="${n}|x" aria-pressed="${v==='x'}">틀림</button></span>${v==='c'?' <span class="meta">확인 필요</span>':''}${g.ov[n]?' <span class="meta">수정함</span>':''}`;
 }
+/* 선생님 확인 문항의 (1), (2)... 는 하나씩 채점. 정답 문자열의 번호 표시로 나눔 */
+function subParts(it){
+  if(!it||isAuto(it)) return null;
+  const p=String(it.answer||'').trim().split(/(?<![^\s])(\((?:\d{1,2}|[가-하])\))(?=\s)/);
+  if(p.length<5||p[0].trim()) return null;
+  const out=[]; for(let i=1;i<p.length;i+=2) out.push({label:p[i],answer:(p[i+1]||'').trim()});
+  return out;
+}
+const subMarks=(g,n)=>((g.ov.parts||{})[n])||{};
+const wrongSubs=(g,n)=>(subParts(g.items[n])||[]).filter(q=>subMarks(g,n)[q.label]==='x').map(q=>q.label).join('');
+function subHTML(g,n){
+  const m=subMarks(g,n);
+  const rows=subParts(g.items[n]).map((q,i)=>{const v=m[q.label];
+    return `<div class="sub"><span><b>${esc(q.label)}</b> ${esc(q.answer)}</span><span class="seg"><button class="pill ${v==='o'?'ok':''}" data-sub="${n}|${i}|o" aria-pressed="${v==='o'}" aria-label="${n}번 ${esc(q.label)} 맞음">맞음</button> <button class="pill ${v==='x'?'bad':''}" data-sub="${n}|${i}|x" aria-pressed="${v==='x'}" aria-label="${n}번 ${esc(q.label)} 틀림">틀림</button></span></div>`;}).join('');
+  const st=g.r[n]==='o'?'맞음':g.r[n]==='x'?'틀림':'확인 필요';
+  return `<div class="subs">${rows}<div class="subf"><span class="meta">${n}번 결과: ${st}</span><button class="pill" data-suball="${n}">모두 맞음</button></div></div>`;
+}
 /* 교재의 쪽 배치 그대로 보여 주는 채점 화면 */
 function pageView(pos,g){
   const byPage={};
@@ -562,7 +586,7 @@ function pageView(pos,g){
   const MARK={o:'○',x:'／',c:'?'}, NAME={o:'맞음',x:'틀림',c:'선생님 확인'};
   const cell=n=>{const v=g.r[n];
     if(!v) return `<span class="pq no">${n}번<b>–</b></span>`;
-    return `<button type="button" class="pq ${v}" data-pick="${n}" aria-pressed="${Te.pick==n}" aria-label="${n}번 ${NAME[v]}">${n}번<b>${MARK[v]}</b></button>`;};
+    return `<button type="button" class="pq ${v}" data-pick="${n}" aria-pressed="${Te.pick==n}" aria-label="${n}번 ${NAME[v]}">${n}번<b>${MARK[v]}</b>${wrongSubs(g,n)?`<small>${esc(wrongSubs(g,n))} 틀림</small>`:''}</button>`;};
   const shown=pages.filter(pg=>{ if(!Te.onlyBad) return true; return byPage[pg].flat().some(n=>g.r[n]&&g.r[n]!=='o'); });
   const cards=shown.map(pg=>{
     const cols=byPage[pg].map(c=>c.sort((x,y)=>x-y)); const mine=cols.flat().filter(n=>g.r[n]);
@@ -571,7 +595,8 @@ function pageView(pos,g){
     let html=`<div class="pg"><h4>${pg}쪽${sum}</h4><div class="pgb">${cols.map(c=>`<div class="pgc">${c.map(cell).join('')}</div>`).join('')}</div></div>`;
     const k=Te.pick;
     if(k&&g.r[k]&&pos[k]&&pos[k][0]===pg){ const it=g.items[k]||{};
-      html+=`<div class="pgd"><b>${k}번 (${pg}쪽)</b><span>학생 답: ${esc(givenText(g,k))}<br><span class="meta">정답 ${esc(it.answer||'')} (${esc(it.tag||'')})</span></span><span>${segHTML(g,k)}</span></div>`; }
+      if(subParts(it)) html+=`<div class="pgd"><b>${k}번 (${pg}쪽)</b>${subHTML(g,k)}</div>`;
+      else html+=`<div class="pgd"><b>${k}번 (${pg}쪽)</b><span>학생 답: ${esc(givenText(g,k))}<br><span class="meta">정답 ${esc(it.answer||'')} (${esc(it.tag||'')})</span></span><span>${segHTML(g,k)}</span></div>`; }
     return html;}).join('');
   return cards?`<div class="pgs">${cards}</div>`:'<div class="meta">틀리거나 확인할 문항이 없어요.</div>';
 }
@@ -587,13 +612,15 @@ function tStudentPanel(a,sid){
   const rows=Object.keys(g.r).sort((x,y)=>x-y).map(n=>{const it=g.items[n]||{}; const v=g.r[n];
     const lab=v==='o'?'맞음':v==='x'?'틀림':'확인 필요', cl=v==='o'?'ok':v==='x'?'bad':'warn';
     const given=givenText(g,n);
+    if(subParts(it)) return `<div class="r"><b>${n}</b><div style="grid-column:2/-1"><span class="meta">선생님 확인 문항${it.tag?' ('+esc(it.tag)+')':''}</span>${subHTML(g,n)}</div></div>`;
     return `<div class="r"><b>${n}</b><span>${esc(given)}<br><span class="meta">정답 ${esc(it.answer)} (${esc(it.tag||'')})</span></span><span><span class="seg"><button class="pill ${v==='o'?'ok':''}" data-set="${n}|o" aria-pressed="${v==='o'}">맞음</button> <button class="pill ${v==='x'?'bad':''}" data-set="${n}|x" aria-pressed="${v==='x'}">틀림</button></span>${v==='c'?' <span class="meta">확인 필요</span>':''}${g.ov[n]?' <span class="meta">수정함</span>':''}</span></div>`;}).join('');
   const sc=countR(g.r);
   const pos=(window.ODM_PAGES||{})[a.book_name];
   const byPageView=pos&&Te.view!=='list';
   const nums=v=>Object.keys(g.r).filter(n=>g.r[n]===v).sort((x,y)=>x-y).join(', ');
   const tabs=pos?`<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm ${byPageView?'':'line'}" data-view="page">교재 쪽 보기</button><button class="btn sm ${byPageView?'line':''}" data-view="list">목록 보기</button>${byPageView?`<button class="btn sm ${Te.onlyBad?'':'line'}" data-onlybad="1" aria-pressed="${!!Te.onlyBad}">틀린 쪽만</button>`:''}</div>`:'';
-  const summary=`<div class="meta">틀린 번호: ${nums('x')||'없음'}${nums('c')?`<br>선생님 확인: ${nums('c')}`:''}</div>`;
+  const xs=Object.keys(g.r).filter(n=>g.r[n]==='x').sort((x,y)=>x-y).map(n=>wrongSubs(g,n)?n+'번 '+wrongSubs(g,n):n).join(', ');
+  const summary=`<div class="meta">틀린 번호: ${esc(xs)||'없음'}${nums('c')?`<br>선생님 확인: ${nums('c')}`:''}</div>`;
   const body=byPageView
     ?`<div class="meta">○ 맞음, ／ 틀림, ? 선생님 확인. 번호를 누르면 답을 보고 채점을 고칠 수 있어요.</div>${pageView(pos,g)}`
     :`<div class="meta">문항마다 맞음 또는 틀림을 눌러 채점을 고칠 수 있어요. 선생님 확인 문항도 여기서 채점해요.</div>
@@ -959,6 +986,8 @@ function bind(){
   $$('[data-stu]').forEach(r=>r.onclick=async()=>{Te.sid=r.dataset.stu;Te.grade=null;Te.pick=null;render();
     const a=Te.d.assignments.find(x=>x.id===Te.aid), s=tSub(a,Te.sid); if(s&&s.done&&a.book_id){try{await loadGrade(a,Te.sid);render();}catch(e){toast(errMsg(e));}}});
   $$('[data-set]').forEach(b=>b.onclick=()=>{const [n,v]=b.dataset.set.split('|');toggleGrade(n,v);});
+  $$('[data-sub]').forEach(b=>b.onclick=()=>{const [n,i,v]=b.dataset.sub.split('|');gradeSub(n,+i,v);});
+  $$('[data-suball]').forEach(b=>b.onclick=()=>gradeSub(b.dataset.suball,null,'o'));
   const nb=$('[data-note]'); if(nb) nb.onclick=()=>buildNote(Te.d.assignments.find(x=>x.id===Te.aid),Te.sid);
   const os=$('#osave'); if(os) os.onclick=saveOverride;
   const orr=$('#oreset'); if(orr) orr.onclick=async()=>{try{await must(sb.from('overrides').delete().eq('assignment_id',Te.aid).eq('student_id',Te.sid));await teacherLoad();render();toast('반 숙제와 같게 되돌렸어요.');}catch(e){toast(errMsg(e));}};
@@ -1009,13 +1038,31 @@ async function newHw(){
     await teacherLoad(); Te.aid=a.id; Te.sid=null; render(); toast('숙제를 냈어요. 학생 폰에서 바로 보여요.');
   }catch(e){ toast(errMsg(e)); }
 }
-async function toggleGrade(n,want){
-  const a=Te.d.assignments.find(x=>x.id===Te.aid), sid=Te.sid, g=Te.grade; if(!g) return;
-  const prev=g.r[n], pov=g.ov[n]; if(prev===want) return; g.r[n]=want; g.ov[n]=want; const c=countR(g.r);
+async function saveGrade(n,nr,nov){
+  const a=Te.d.assignments.find(x=>x.id===Te.aid), sid=Te.sid, g=Te.grade;
+  const prev=g.r[n], pov=g.ov; g.r[n]=nr; g.ov=nov;
+  const s=tSub(a,sid);
+  const sync=()=>{const c=countR(g.r); if(s) s.result={r:{...g.r},ok:c.ok,tot:c.tot,chk:c.chk}; return c;};
+  const redraw=()=>{const d=$('.det'), y=d?d.scrollTop:0; render(); const e=$('.det'); if(e) e.scrollTop=y;};
+  const c=sync(); redraw();
   try{
     await must(sb.from('submissions').update({result:{r:g.r,ok:c.ok,tot:c.tot,chk:c.chk},ov:g.ov}).eq('assignment_id',a.id).eq('student_id',sid));
-    const s=tSub(a,sid); if(s) s.result={r:{...g.r},ok:c.ok,tot:c.tot,chk:c.chk}; render();
-  }catch(e){ g.r[n]=prev; g.ov[n]=pov; toast(errMsg(e)); }
+  }catch(e){ g.r[n]=prev; g.ov=pov; sync(); redraw(); toast(errMsg(e)); }
+}
+async function toggleGrade(n,want){
+  const g=Te.grade; if(!g||g.r[n]===want) return;
+  await saveGrade(n,want,{...g.ov,[n]:want});
+}
+/* 소문항 채점: 모두 맞으면 맞음, 다 채점했는데 하나라도 틀리면 틀림, 덜 했으면 확인 필요. i가 없으면 모두 맞음 */
+async function gradeSub(n,i,want){
+  const g=Te.grade; if(!g) return; const qs=subParts(g.items[n]); if(!qs) return;
+  const m={...subMarks(g,n)};
+  if(i===null) qs.forEach(q=>m[q.label]='o'); else m[qs[i].label]=want;
+  const vals=qs.map(q=>m[q.label]);
+  const nr=vals.every(Boolean)?(vals.every(v=>v==='o')?'o':'x'):'c';
+  const nov={...g.ov,parts:{...(g.ov.parts||{}),[n]:m}};
+  if(nr==='c') delete nov[n]; else nov[n]=nr;
+  await saveGrade(n,nr,nov);
 }
 async function saveOverride(){
   const a=Te.d.assignments.find(x=>x.id===Te.aid), sid=Te.sid;
