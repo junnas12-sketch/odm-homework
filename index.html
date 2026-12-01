@@ -803,7 +803,7 @@ function tSt(){
     <div class="fld">학생 목록 (예: 김하늘 1234)<textarea id="sl" placeholder="김하늘 1234&#10;이도윤 5678"></textarea></div>
     <div class="meta">번호는 숫자 4~6자리예요. 이름은 학생이 로그인할 때 쓰니 같은 이름이 있으면 구분되게 적어 주세요. (예: 김하늘A)</div>
     <button class="btn line" id="sgen">번호 자동 만들기</button> <button class="btn" id="sadd">학생 추가</button><div class="meta" id="smsg"></div></div>
-   <div class="panel"><h2>학생 목록</h2><div class="tw"><table><thead><tr><th>반</th><th>이름</th><th></th></tr></thead><tbody>${d.students.map(s=>`<tr><td>${esc(cName(s.class_id))}</td><td><button class="btn sm line" data-svopen="${s.id}">${esc(s.name)}</button></td><td><button class="btn sm line" data-pin="${s.id}">번호 바꾸기</button> <button class="btn sm line" data-sdel="${s.id}">지우기</button></td></tr>`).join('')||'<tr><td colspan="3">등록된 학생이 없어요.</td></tr>'}</tbody></table></div></div></div>`;
+   <div class="panel"><h2>학생 목록</h2><div class="tw"><table><thead><tr><th>반</th><th>이름</th><th></th></tr></thead><tbody>${d.students.map(s=>`<tr><td>${esc(cName(s.class_id))}</td><td><button class="btn sm line" data-svopen="${s.id}">${esc(s.name)}</button></td><td><select data-move="${s.id}" style="width:auto;display:inline-block"><option value="">반 옮기기</option>${d.classes.filter(c=>c.id!==s.class_id).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select> <button class="btn sm line" data-pin="${s.id}">번호 바꾸기</button> <button class="btn sm line" data-sdel="${s.id}">지우기</button></td></tr>`).join('')||'<tr><td colspan="3">등록된 학생이 없어요.</td></tr>'}</tbody></table></div></div></div>`;
 }
 /* --- 선생님 관리 (관리자) --- */
 function tSf(){
@@ -997,6 +997,9 @@ function bind(){
   $$('[data-cdel]').forEach(b=>b.onclick=async()=>{ if(b.dataset.armed!=='1'){b.dataset.armed='1';b.textContent='정말 지우기';return;} try{await must(sb.from('classes').delete().eq('id',b.dataset.cdel));await teacherLoad();render();}catch(e){toast(errMsg(e));}});
   const sa=$('#sadd'); if(sa) sa.onclick=addStudents;
     const sg=$('#sgen'); if(sg) sg.onclick=fillPins;
+  $$('[data-move]').forEach(el=>el.onchange=async()=>{const cls=el.value;if(!cls)return;const s=Te.d.students.find(x=>x.id===el.dataset.move);const c=Te.d.classes.find(x=>x.id===cls);
+    if(!confirm(`${s.name} 학생을 ${c.name} 반으로 옮길까요?\n이전 반에 낸 숙제는 이 학생의 기록에서 빠져요.`)){el.value='';return;}
+    try{await must(sb.rpc('teacher_move_student',{p_student:s.id,p_class:cls}));await teacherLoad();render();toast(`${s.name} 학생을 ${c.name} 반으로 옮겼어요.`);}catch(e){el.value='';toast(errMsg(e));}});
   $$('[data-pin]').forEach(b=>b.onclick=async()=>{const p=prompt('새 번호를 숫자 4~6자리로 적어 주세요');if(!p)return;try{await must(sb.rpc('teacher_set_pin',{p_student:b.dataset.pin,p_pin:p}));toast('번호를 바꿨어요.');}catch(e){toast(errMsg(e));}});
   $$('[data-sdel]').forEach(b=>b.onclick=async()=>{ if(b.dataset.armed!=='1'){b.dataset.armed='1';b.textContent='정말 지우기';return;}
     try{await must(sb.from('students').delete().eq('id',b.dataset.sdel));await teacherLoad();render();}catch(e){toast(errMsg(e));}});
