@@ -802,7 +802,7 @@ function tSt(){
     <div class="fld">반<select id="sc">${d.classes.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div>
     <div class="fld">학생 목록 (예: 김하늘 1234)<textarea id="sl" placeholder="김하늘 1234&#10;이도윤 5678"></textarea></div>
     <div class="meta">번호는 숫자 4~6자리예요. 이름은 학생이 로그인할 때 쓰니 같은 이름이 있으면 구분되게 적어 주세요. (예: 김하늘A)</div>
-    <button class="btn" id="sadd">학생 추가</button><div class="meta" id="smsg"></div></div>
+    <button class="btn line" id="sgen">번호 자동 만들기</button> <button class="btn" id="sadd">학생 추가</button><div class="meta" id="smsg"></div></div>
    <div class="panel"><h2>학생 목록</h2><div class="tw"><table><thead><tr><th>반</th><th>이름</th><th></th></tr></thead><tbody>${d.students.map(s=>`<tr><td>${esc(cName(s.class_id))}</td><td><button class="btn sm line" data-svopen="${s.id}">${esc(s.name)}</button></td><td><button class="btn sm line" data-pin="${s.id}">번호 바꾸기</button> <button class="btn sm line" data-sdel="${s.id}">지우기</button></td></tr>`).join('')||'<tr><td colspan="3">등록된 학생이 없어요.</td></tr>'}</tbody></table></div></div></div>`;
 }
 /* --- 선생님 관리 (관리자) --- */
@@ -996,6 +996,7 @@ function bind(){
   const ca=$('#cadd'); if(ca) ca.onclick=async()=>{const n=$('#cn').value.trim();if(!n)return;try{await must(sb.from('classes').insert({name:n}));await teacherLoad();render();}catch(e){toast(errMsg(e));}};
   $$('[data-cdel]').forEach(b=>b.onclick=async()=>{ if(b.dataset.armed!=='1'){b.dataset.armed='1';b.textContent='정말 지우기';return;} try{await must(sb.from('classes').delete().eq('id',b.dataset.cdel));await teacherLoad();render();}catch(e){toast(errMsg(e));}});
   const sa=$('#sadd'); if(sa) sa.onclick=addStudents;
+    const sg=$('#sgen'); if(sg) sg.onclick=fillPins;
   $$('[data-pin]').forEach(b=>b.onclick=async()=>{const p=prompt('새 번호를 숫자 4~6자리로 적어 주세요');if(!p)return;try{await must(sb.rpc('teacher_set_pin',{p_student:b.dataset.pin,p_pin:p}));toast('번호를 바꿨어요.');}catch(e){toast(errMsg(e));}});
   $$('[data-sdel]').forEach(b=>b.onclick=async()=>{ if(b.dataset.armed!=='1'){b.dataset.armed='1';b.textContent='정말 지우기';return;}
     try{await must(sb.from('students').delete().eq('id',b.dataset.sdel));await teacherLoad();render();}catch(e){toast(errMsg(e));}});
@@ -1072,12 +1073,21 @@ async function saveOverride(){
   try{ await must(sb.from('overrides').upsert({assignment_id:a.id,student_id:sid,from_num:f,to_num:t,due:dv?midnightOf(dv):a.due})); await teacherLoad(); render(); toast(sName(sid)+' 학생만 바뀌었어요.'); }
   catch(e){ toast(errMsg(e)); }
 }
+function fillPins(){
+  const ta=$('#sl'); const lines=ta.value.split('\n').map(l=>l.trim()).filter(Boolean);
+  if(!lines.length){toast('먼저 학생 이름을 한 줄에 한 명씩 적어 주세요.');return;}
+  const has=/[\s,]+\d{4,6}$/; const used=new Set(lines.filter(l=>has.test(l)).map(l=>l.match(/\d{4,6}$/)[0])); let n=0;
+  const pin=()=>{let v;do{v=String(1000+crypto.getRandomValues(new Uint32Array(1))[0]%9000);}while(used.has(v));used.add(v);return v;};
+  ta.value=lines.map(l=>{ if(has.test(l)) return l; n++; return l+' '+pin(); }).join('\n');
+  toast(n?`${n}명의 번호를 만들었어요. 확인하고 학생 추가를 눌러 주세요.`:'모두 번호가 있어요.');
+}
 async function addStudents(){
-  const cls=$('#sc').value; const lines=$('#sl').value.split('\n').map(l=>l.trim()).filter(Boolean); const out=[]; let ok=0;
+  const cls=$('#sc').value; const lines=$('#sl').value.split('\n').map(l=>l.trim()).filter(Boolean); const out=[]; const added=[]; let ok=0;
   if(!cls){toast('먼저 반을 만들어 주세요.');return;}
   for(const l of lines){ const m=l.match(/^(.+?)[\s,]+(\d{4,6})$/); if(!m){out.push(`"${l}" 형식이 맞지 않아요.`);continue;}
-    try{ await must(sb.rpc('teacher_add_student',{p_name:m[1],p_class:cls,p_pin:m[2]})); ok++; }catch(e){ out.push(`${m[1]}: ${String(e.message).includes('duplicate')?'같은 이름이 이미 있어요.':errMsg(e)}`); } }
-  await teacherLoad(); Te.tab='st'; render(); const r=$('#smsg'); if(r) r.textContent=`${ok}명을 추가했어요. ${out.join(' ')}`; toast(`${ok}명을 추가했어요.`);
+    try{ await must(sb.rpc('teacher_add_student',{p_name:m[1],p_class:cls,p_pin:m[2]})); ok++; added.push(`${m[1]} ${m[2]}`); }catch(e){ out.push(`${m[1]}: ${String(e.message).includes('duplicate')?'같은 이름이 이미 있어요.':errMsg(e)}`); } }
+  await teacherLoad(); Te.tab='st'; render(); const r=$('#smsg'); if(r) r.style.whiteSpace='pre-line';
+  if(r) r.textContent=`${ok}명을 추가했어요. ${out.join(' ')}`+(added.length?`\n번호는 지금 적어 두세요.\n${added.join('\n')}`:''); toast(`${ok}명을 추가했어요.`);
 }
 async function refreshTeacher(manual){
   if(mode!=='teacher'||!Te.me||Te.busy) return;
