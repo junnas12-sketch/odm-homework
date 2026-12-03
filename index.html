@@ -522,6 +522,20 @@ function teacherHTML(){
   return nav+(tab==='hw'?tHw():tab==='sv'?tSv():tab==='st'?tSt():tab==='bk'?tBk():tab==='sf'&&isAdmin()?tSf():tHs());
 }
 /* --- 숙제 --- */
+/* --- 과정별 교재 고르기: 교재 이름이 과정 이름으로 시작 --- */
+const COURSES=['공통수학1','공통수학2','미적분','미적분1','대수','확률과 통계'];
+const courseOf=b=>COURSES.find(c=>new RegExp('^'+c.replace(/ /g,'\\s*')+'(?=$|[\\s_(\\[])').test(String(b.name).trim()))||'기타';
+const byName=(x,y)=>x.localeCompare(y,'ko',{numeric:true});
+function curCourse(){ const has=Te.d.books.map(courseOf); const cs=has.includes('기타')?[...COURSES,'기타']:COURSES; if(!cs.includes(Te.course)) Te.course=cs.find(c=>has.includes(c))||cs[0]; return cs; }
+function courseHTML(){ const cs=curCourse(); return `<div style="display:flex;flex-wrap:wrap;gap:6px">${cs.map(c=>`<button type="button" class="btn sm ${c===Te.course?'':'line'}" data-course="${esc(c)}" aria-pressed="${c===Te.course}">${esc(c)}</button>`).join('')}</div>`; }
+const courseBooks=()=>Te.d.books.filter(b=>courseOf(b)===Te.course).sort((x,y)=>byName(x.name,y.name));
+const bookOpts=()=>courseBooks().map(b=>`<option value="${b.id}" ${b.id===Te.book?'selected':''}>${esc(b.name)} (${b.max}번까지)</option>`).join('')||'<option value="">이 과정에는 아직 교재가 없어요</option>';
+function pickCourse(c){
+  Te.course=c; const sel=$('#nb');
+  if(!sel){ Te.delbook=null; render(); return; }
+  sel.innerHTML=bookOpts(); Te.book=sel.value;
+  $$('[data-course]').forEach(x=>{const on=x.dataset.course===c; x.classList.toggle('line',!on); x.setAttribute('aria-pressed',on);});
+}
 function tHw(){
   const d=Te.d, today=seoulToday();
   const list=d.assignments.map(a=>{
@@ -530,7 +544,8 @@ function tHw(){
     return `<tr class="click" data-open="${a.id}"><td>${esc(a.title)}</td><td>${esc(dest)}</td><td>${fmt(a.due)}</td><td>${dn} / ${tg.length}</td></tr>`;}).join('');
   return `<div class="grid">
    <div class="panel"><h2>새 숙제 내기<small>고른 날짜 밤 12시에 마감돼요</small></h2>
-    <div class="fld">교재<select id="nb">${d.books.map(b=>`<option value="${b.id}">${esc(b.name)} (${b.max}번까지)</option>`).join('')}</select></div>
+    <div class="fld">과정${courseHTML()}</div>
+    <div class="fld">교재<select id="nb">${bookOpts()}</select></div>
     <div class="row"><div class="fld">시작 번호<input id="nf" type="number" min="1" value="1"></div><div class="fld">끝 번호<input id="nt" type="number" min="1" value="16"></div></div>
     <div class="fld">제출 마감 날짜 (밤 12시)<input id="nd" type="date" value="${new Date(Date.now()+864e5).toLocaleDateString('en-CA',{timeZone:'Asia/Seoul'})}" min="${today}"></div>
     <div class="fld">반 전체에게</div>
@@ -829,11 +844,13 @@ function tSf(){
 /* --- 교재 --- */
 function tBk(){
   const d=Te.d;
-  return `<div class="grid"><div class="panel"><h2>교재 관리</h2>
-   <div class="tw"><table><thead><tr><th>교재</th><th>문항</th><th></th></tr></thead><tbody>${d.books.map(b=>`<tr><td>${esc(b.name)}</td><td>${b.count}</td><td>${Te.delbook===b.id?`<button class="btn sm danger" data-bkok="${b.id}">정말 지우기</button> <button class="btn sm line" data-bkno="1">취소</button>`:`<button class="btn sm line" data-bkdel="${b.id}">지우기</button>`}</td></tr>`).join('')||'<tr><td colspan="3">올린 교재가 없어요.</td></tr>'}</tbody></table></div>
+  return `<div class="grid"><div class="panel"><h2>교재 관리<small>과정을 누르면 그 교재만 보여요</small></h2>
+   ${courseHTML()}
+   <div class="tw"><table><thead><tr><th>교재</th><th>문항</th><th></th></tr></thead><tbody>${courseBooks().map(b=>`<tr><td>${esc(b.name)}</td><td>${b.count}</td><td>${Te.delbook===b.id?`<button class="btn sm danger" data-bkok="${b.id}">정말 지우기</button> <button class="btn sm line" data-bkno="1">취소</button>`:`<button class="btn sm line" data-bkdel="${b.id}">지우기</button>`}</td></tr>`).join('')||'<tr><td colspan="3">이 과정에는 올린 교재가 없어요.</td></tr>'}</tbody></table></div>
    ${Te.delbook?'<div class="box"><b>교재를 지우면</b> 문항 이미지와 정답표가 사라져서 이 교재의 오답 노트는 더 못 만들어요. 학생들의 숙제 이력, 점수, 정답률, 완수율은 그대로 남아요.</div>':''}</div>
    <div class="panel"><h2>새 교재 올리기<small>정답표와 문항 이미지를 함께</small></h2>
     <div class="fld">교재 이름<input id="bn" type="text" placeholder="예: 미적분1 1단계 기본" autocomplete="off"></div>
+    <div class="meta">이름을 과정으로 시작해 주세요: ${COURSES.join(', ')}</div>
     <div class="fld">정답표 엑셀 (번호, 유형, 정답 열 필요. 출처코드 열은 있으면 같이 읽어요)<input id="bx" type="file" accept=".xlsx,.xls,.csv"></div>
     <div class="fld">문항 이미지 zip (001.png 처럼 번호로 된 문제 이미지, 해설이 있으면 001_해설.png)<input id="bz" type="file" accept=".zip"></div>
     <div class="meta">정답표와 이미지가 둘 다 있어야 올라가요. 번호가 서로 맞는지 확인해요. 올리는 데 몇 분 걸릴 수 있으니 창을 닫지 마세요.</div>
@@ -979,6 +996,8 @@ function bind(){
   const vNote=$('#svnote'); if(vNote) vNote.onclick=svBuildNote;
   const nc=$('#nclose'); if(nc) nc.onclick=()=>{Te.note=null;render();};
   const mk=$('#mk'); if(mk) mk.onclick=newHw;
+  $$('[data-course]').forEach(b=>b.onclick=()=>pickCourse(b.dataset.course));
+  const bsel=$('#nb'); if(bsel) bsel.onchange=()=>{Te.book=bsel.value;};
   $$('[data-open]').forEach(r=>r.onclick=()=>{Te.aid=r.dataset.open;Te.sid=null;Te.grade=null;render();});
   $$('[data-view]').forEach(b=>b.onclick=()=>{Te.view=b.dataset.view;render();});
   $$('[data-onlybad]').forEach(b=>b.onclick=()=>{Te.onlyBad=!Te.onlyBad;render();});
@@ -1030,6 +1049,7 @@ async function doLogin(){
 }
 async function newHw(){
   const d=Te.d; const bookId=$('#nb').value; const book=d.books.find(b=>b.id===bookId);
+  if(!book){toast('이 과정에는 아직 교재가 없어요.');return;}
   const f=+$('#nf').value, t=+$('#nt').value, max=book?book.max:0;
   if(!book||!f||!t||f>t||t>max){toast(`번호를 확인해 주세요. 이 교재는 1~${max}번이에요.`);return;}
   const cls=$$('[name=nc]:checked').map(i=>i.value), sel=[...$('#ns').selectedOptions].map(o=>o.value);
