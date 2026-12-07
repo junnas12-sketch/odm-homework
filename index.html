@@ -955,9 +955,9 @@ function tSv(){
     if(on){ selA++; selW+=kept.length; }
     const st=r.done?['제출 완료','ok']:(new Date(r.e.due).getTime()<Date.now()?['기한 지남','bad']:['해야 해요','warn']);
     return `<tr class="svrow"><td><input type="checkbox" data-svsel="${r.a.id}" ${on?'checked':''} ${can?'':'disabled'} aria-label="${esc(r.a.title)} 선택"></td>
-      <td>${fmt(r.e.due)}</td><td>${esc(r.a.title)}${r.a.book_id?'':' <span class="pill bad">교재 정리됨</span>'}</td>
-      <td>${r.done?(r.sub.result&&r.sub.result.wait?'<span class="pill">채점 전</span>':`${r.sub.result.ok} / ${r.sub.result.tot}`):`<span class="pill ${st[1]}">${st[0]}</span>`}</td>
-      <td>${r.wrong.length?`<div class="chips">${r.wrong.map(n=>`<button class="${V.excl[r.a.id+'|'+n]?'off':''}" data-svx="${r.a.id}|${n}" title="누르면 오답 노트에서 빼거나 다시 넣어요">${n}</button>`).join('')}</div>`:(r.done?'<span class="meta">없음</span>':'')}</td></tr>`;
+      <td>${fmt(r.e.due)}</td><td>${esc(r.a.title)}${r.a.book_id||r.a.mode==='photo'?'':' <span class="pill bad">교재 정리됨</span>'}</td>
+      <td>${r.done?(r.sub.result&&r.sub.result.wait?`<button class="btn sm" data-svgrade="${r.a.id}">채점하기</button>`:`${r.sub.result.ok} / ${r.sub.result.tot}${r.a.mode==='photo'&&r.sub.result.fix==='sent'?` <button class="btn sm" data-svgrade="${r.a.id}">고친 사진 확인</button>`:r.a.mode==='photo'?` <button class="btn sm line" data-svgrade="${r.a.id}">사진 보기</button>`:''}`):`<span class="pill ${st[1]}">${st[0]}</span>`}</td>
+      <td>${r.wrong.length?`<div class="chips">${r.wrong.map(n=>`<button class="${V.excl[r.a.id+'|'+n]?'off':''}" data-svx="${r.a.id}|${n}" title="누르면 오답 노트에서 빼거나 다시 넣어요">${n}</button>`).join('')}</div>`:(r.done?(r.sub.result&&r.sub.result.wait?'<span class="meta">채점 전</span>':'<span class="meta">없음</span>'):'')}</td></tr>`;
   }).join('');
   const detail=`<div class="panel" style="grid-column:1/-1"><h2>${esc(s.name)}<small>${esc(cName(s.class_id))}</small></h2>
     <div class="meta">전체 숙제 ${all.dn} / ${all.n}개 제출${all.tot?`, 정답률 ${Math.round(all.ok*100/all.tot)}%`:''}. 이번 달 ${mon.dn} / ${mon.n}개.</div>
@@ -1169,6 +1169,10 @@ function bind(){
   const vAll=$('#svall'); if(vAll) vAll.onclick=()=>{ const V=svInit(); svDefaultSel(V.sid); render(); };
   const vNone=$('#svnone'); if(vNone) vNone.onclick=()=>{ const V=svInit(); V.sel={}; render(); };
   const vNote=$('#svnote'); if(vNote) vNote.onclick=svBuildNote;
+  $$('[data-svgrade]').forEach(b=>b.onclick=async()=>{ const sid=svInit().sid, a=Te.d.assignments.find(x=>x.id===b.dataset.svgrade); if(!a) return;
+    Te.tab='hw'; Te.note=null; Te.aid=a.id; Te.sid=sid; Te.ph=null; Te.grade=null; render();
+    try{ await loadPhotos(a,sid); }catch(e){ toast(errMsg(e)); } render();
+    const p=$('.npad')||$('.tph'); if(p) p.scrollIntoView({block:'center'}); });
   const nc=$('#nclose'); if(nc) nc.onclick=()=>{Te.note=null;render();};
   const mk=$('#mk'); if(mk) mk.onclick=newHw;
   $$('[data-course]').forEach(b=>b.onclick=()=>pickCourse(b.dataset.course));
