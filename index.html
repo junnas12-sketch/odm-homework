@@ -245,7 +245,7 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--accent-soft)}
 <div class="wrap" id="app"></div>
 <div id="toast" class="toast" hidden></div>
 <script src="config.js"></script>
-<script src="pages.js?v=2"></script>
+<script src="pages.js?v=3"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -785,7 +785,7 @@ function tPhotoPanel(a,sid){
   let html=`<h2 style="margin-top:6px">${esc(sName(sid))} 사진 채점<small>${fmt(s.submitted_at)} 제출${lateSub?', 늦게 냄':''}</small></h2>
    ${pics(first)}
    <div class="meta">${page?'틀린 문제의 쪽을 고르고 번호를 누르세요.':'틀린 번호를 누르세요.'} 다시 누르면 취소돼요. 사진을 누르면 크게 볼 수 있어요.</div>
-   ${page?`<div id="pgpick">${pickHTML(P,e)}</div>`:`<div class="npad">${nums.map(n=>`<button type="button" class="${P.wrong.has(n)?'x':''}" data-pn="${n}" aria-pressed="${P.wrong.has(n)}">${n}</button>`).join('')}</div>`}
+   ${page?`<div id="pgpick">${pickHTML(P,e,bookPos(a))}</div>`:`<div class="npad">${nums.map(n=>`<button type="button" class="${P.wrong.has(n)?'x':''}" data-pn="${n}" aria-pressed="${P.wrong.has(n)}">${n}</button>`).join('')}</div>`}
    <div class="meta" id="phscore">${page?pickSum(P):`${tot-bad} / ${tot}`}${r.wait?', 아직 저장 전':''}</div>
    <div class="row"><button class="btn sm" id="phsave">채점 저장</button><button class="btn sm" id="phnext">저장하고 다음 학생</button><button class="btn sm line" id="phredo">다시 제출 요청</button></div>`;
   if(fixp.length||r.fix){
@@ -795,23 +795,29 @@ function tPhotoPanel(a,sid){
      <div class="npad" ${page?'style="grid-template-columns:repeat(auto-fill,minmax(96px,1fr))"':''}>${wrongNow.map(n=>`<button type="button" class="${P.still.has(n)?'x':''}" data-ps="${n}" aria-pressed="${P.still.has(n)}">${wl(n)}</button>`).join('')||'<span class="meta">틀린 번호가 없어요.</span>'}</div>
      <button class="btn sm" id="phfix" style="align-self:flex-start">고친 것 확인 저장</button>`;
   }
-  return html+(a.book_id&&!page?'<button class="btn sec" data-note="1">이 학생 오답 노트 만들기</button>':'');
+  return html+(canNote(a)?'<button class="btn sec" data-note="1">이 학생 오답 노트 만들기</button>':'');
 }
 /* 쪽수 숙제 채점: 쪽을 고르고 틀린 번호를 누른다 */
+const bookPos=a=>(a&&a.book_id&&(window.ODM_PAGES||{})[a.book_name])||null;
+const canNote=a=>!!a.book_id&&(a.unit!=='page'||!!bookPos(a));
+const noteNum=k=>+String(k).split('-').pop();
+const lastPage=pos=>Math.max(...Object.values(pos).map(v=>v[0]));
 const pickSum=P=>P.wrong.size?'틀린 문제: '+wjoin([...P.wrong].sort(cmpW)):'틀린 문제 없음';
-function pickHTML(P,e){
+function pickHTML(P,e,pos){
   const pages=[]; for(let p=e.from;p<=e.to;p++) pages.push(p);
   if(!pages.includes(P.page)) P.page=pages[0];
   const mine=p=>[...P.wrong].filter(k=>String(k).startsWith(p+'-'));
-  const top=Math.max(P.max||20,...mine(P.page).map(k=>+String(k).split('-')[1]));
+  const top=Math.max(P.max||20,...mine(P.page).map(noteNum));
+  const real=pos?Object.keys(pos).filter(n=>pos[n][0]===P.page).map(Number).sort((x,y)=>x-y):null;
+  const list=real||Array.from({length:top},(_,i)=>i+1);
   return `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">${pages.map(p=>`<button type="button" class="btn sm ${p===P.page?'':'line'}" data-pg="${p}" aria-pressed="${p===P.page}">${p}쪽${mine(p).length?' ('+mine(p).length+')':''}</button>`).join('')}</div>
-    <div class="npad">${Array.from({length:top},(_,i)=>i+1).map(n=>{const k=P.page+'-'+n; return `<button type="button" class="${P.wrong.has(k)?'x':''}" data-pk="${k}" aria-pressed="${P.wrong.has(k)}" aria-label="${P.page}쪽 ${n}번">${n}</button>`;}).join('')}</div>
-    <button type="button" class="btn sm line" data-pmore="1" style="margin-top:8px">번호 더 보기</button>`;
+    <div class="npad">${list.map(n=>{const k=P.page+'-'+n; return `<button type="button" class="${P.wrong.has(k)?'x':''}" data-pk="${k}" aria-pressed="${P.wrong.has(k)}" aria-label="${P.page}쪽 ${n}번">${n}</button>`;}).join('')||'<span class="meta">이 쪽에는 교재 문제가 없어요.</span>'}</div>
+    ${real?'':'<button type="button" class="btn sm line" data-pmore="1" style="margin-top:8px">번호 더 보기</button>'}`;
 }
 function bindPick(){
   const box=$('#pgpick'); if(!box) return;
   const P=Te.ph, a=Te.d.assignments.find(x=>x.id===Te.aid), e=tEff(a,Te.sid);
-  const draw=()=>{ box.innerHTML=pickHTML(P,e); bindPick(); const sc=$('#phscore'); if(sc) sc.textContent=pickSum(P)+(P.dirty?', 저장 전':''); };
+  const draw=()=>{ box.innerHTML=pickHTML(P,e,bookPos(a)); bindPick(); const sc=$('#phscore'); if(sc) sc.textContent=pickSum(P)+(P.dirty?', 저장 전':''); };
   $$('[data-pg]').forEach(b=>b.onclick=()=>{P.page=+b.dataset.pg; draw();});
   $$('[data-pk]').forEach(b=>b.onclick=()=>{const k=b.dataset.pk; if(P.wrong.has(k)) P.wrong.delete(k); else P.wrong.add(k); P.dirty=true; draw();});
   $$('[data-pmore]').forEach(b=>b.onclick=()=>{P.max=$$('[data-pk]').length+10; draw();});
@@ -868,7 +874,13 @@ async function loadGrade(a,sid){
 }
 /* --- 오답 노트 --- */
 async function buildNote(a,sid){
-  const g=Te.grade; const wrong=Object.keys(g.r).filter(n=>g.r[n]==='x').sort((x,y)=>x-y);
+  let g=Te.grade, wrong;
+  if(a.unit==='page'){
+    if(Te.ph&&Te.ph.dirty){toast('채점을 먼저 저장해 주세요.');return;}
+    const s=tSub(a,sid); wrong=[...new Set(wkeys((s&&s.result&&s.result.r)||{}).map(noteNum))].sort((x,y)=>x-y);
+    g={items:{}};
+    if(wrong.length){ try{ (await must(sb.from('items').select('num,tag,answer').eq('book_id',a.book_id).in('num',wrong))).forEach(i=>g.items[i.num]=i); }catch(x){ toast(errMsg(x)); return; } }
+  } else wrong=Object.keys(g.r).filter(n=>g.r[n]==='x').sort((x,y)=>x-y);
   if(!wrong.length){toast('틀린 문항이 없어요.');return;}
   const entries=wrong.map((num,i)=>({book_id:a.book_id,num:+num,title:a.title,tag:(g.items[num]||{}).tag||'',answer:(g.items[num]||{}).answer||'',newGroup:i===0}));
   await openNote(entries,sName(sid));
@@ -973,7 +985,7 @@ function svRows(sid){
     rows.push({a,e,done,sub,wrong}); });
   return rows.sort((x,y)=>new Date(y.e.due)-new Date(x.e.due));
 }
-function svDefaultSel(sid){ const V=svInit(); V.sel={}; V.excl={}; svRows(sid).forEach(r=>{ if(r.wrong.length&&r.a.book_id&&r.a.unit!=='page') V.sel[r.a.id]=true; }); }
+function svDefaultSel(sid){ const V=svInit(); V.sel={}; V.excl={}; svRows(sid).forEach(r=>{ if(r.wrong.length&&canNote(r.a)) V.sel[r.a.id]=true; }); }
 function svListHTML(){
   const d=Te.d, V=svInit(), q=V.q.trim();
   const studs=d.students.filter(s=>(V.cls==='all'||s.class_id===V.cls)&&(!q||s.name.includes(q)));
@@ -991,7 +1003,7 @@ function tSv(){
   const all=studentStat(list,'all'), mon=studentStat(list,'month');
   let selA=0,selW=0;
   const body=rows.map(r=>{
-    const can=r.wrong.length>0&&r.a.book_id&&r.a.unit!=='page'; const on=!!V.sel[r.a.id]&&can;
+    const can=r.wrong.length>0&&canNote(r.a); const on=!!V.sel[r.a.id]&&can;
     const kept=r.wrong.filter(n=>!V.excl[r.a.id+'|'+n]);
     if(on){ selA++; selW+=kept.length; }
     const st=r.done?['제출 완료','ok']:(new Date(r.e.due).getTime()<Date.now()?['기한 지남','bad']:['해야 해요','warn']);
@@ -1009,15 +1021,15 @@ function tSv(){
   return `<div class="grid">${finder}${detail}</div>`;
 }
 async function svBuildNote(){
-  const V=svInit(), sid=V.sid; const rows=svRows(sid).filter(r=>V.sel[r.a.id]&&r.a.book_id&&r.a.unit!=='page'&&r.wrong.length).sort((x,y)=>new Date(x.e.due)-new Date(y.e.due));
-  const byBook={}; rows.forEach(r=>{ r.wrong.forEach(n=>{ if(V.excl[r.a.id+'|'+n]) return; (byBook[r.a.book_id]=byBook[r.a.book_id]||new Set()).add(n); }); });
+  const V=svInit(), sid=V.sid; const rows=svRows(sid).filter(r=>V.sel[r.a.id]&&canNote(r.a)&&r.wrong.length).sort((x,y)=>new Date(x.e.due)-new Date(y.e.due));
+  const byBook={}; rows.forEach(r=>{ r.wrong.forEach(n=>{ if(V.excl[r.a.id+'|'+n]) return; (byBook[r.a.book_id]=byBook[r.a.book_id]||new Set()).add(noteNum(n)); }); });
   if(!Object.keys(byBook).length){ toast('선택한 숙제에 틀린 문항이 없어요.'); return; }
   const meta={};
   try{
     for(const b of Object.keys(byBook)){ const its=await must(sb.from('items').select('num,tag,answer').eq('book_id',b).in('num',[...byBook[b]])); its.forEach(i=>meta[b+'|'+i.num]=i); }
   }catch(e){ toast(errMsg(e)); return; }
   const entries=[];
-  rows.forEach(r=>{ let first=true; r.wrong.forEach(n=>{ if(V.excl[r.a.id+'|'+n]) return; const m=meta[r.a.book_id+'|'+n]||{}; entries.push({book_id:r.a.book_id,num:n,title:r.a.title,tag:m.tag||'',answer:m.answer||'',newGroup:first}); first=false; }); });
+  rows.forEach(r=>{ let first=true; r.wrong.forEach(n=>{ if(V.excl[r.a.id+'|'+n]) return; const k=noteNum(n), m=meta[r.a.book_id+'|'+k]||{}; entries.push({book_id:r.a.book_id,num:k,title:r.a.title,tag:m.tag||'',answer:m.answer||'',newGroup:first}); first=false; }); });
   await openNote(entries, sName(sid));
 }
 /* --- 반과 학생 --- */
@@ -1299,6 +1311,8 @@ async function newHw(){
   if(!free&&!book){toast(photo?'교재를 고르거나, 목록에 없는 교재를 골라 이름을 적어 주세요.':'이 과정에는 아직 교재가 없어요.');return;}
   const f=+$('#nf').value, t=+$('#nt').value, max=photo?2000:(book?book.max:2000);
   if(!f||!t||f>t||t>max){toast(photo?'쪽수를 확인해 주세요.':(book?`번호를 확인해 주세요. 이 교재는 1~${max}번이에요.`:'번호를 확인해 주세요.'));return;}
+  const pos=photo&&book&&(window.ODM_PAGES||{})[bname];
+  if(pos&&t>lastPage(pos)){toast(`쪽수를 확인해 주세요. 이 교재는 1~${lastPage(pos)}쪽이에요.`);return;}
   if(photo&&t-f+1>20){toast('사진은 20장까지라 20쪽 이하로 내 주세요.');return;}
   const cls=$$('[name=nc]:checked').map(i=>i.value), sel=[...$('#ns').selectedOptions].map(o=>o.value);
   if(!cls.length&&!sel.length){toast('반이나 학생을 하나 이상 골라 주세요.');return;}
