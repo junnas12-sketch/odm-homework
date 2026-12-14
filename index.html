@@ -325,7 +325,7 @@ const A = {login:'student', tmode:'in'};   // 로그인 화면 탭
 // 학생 상태
 const St = {token:localStorage.getItem('odm_token')||'', name:localStorage.getItem('odm_name')||'', cls:localStorage.getItem('odm_cls')||'', screen:'home', home:null, aid:null, w:null, page:0, result:null, saveT:null};
 // 선생님 상태
-const Te = {tab:'hw', d:null, me:null, aid:null, sid:null, grade:null, note:null, busy:false, msg:'', sfmsg:''};
+const Te = {tab:'hw', nmode:'photo', d:null, me:null, aid:null, sid:null, grade:null, note:null, busy:false, msg:'', sfmsg:''};
 const isAdmin = () => Te.me && Te.me.role==='admin';
 
 /* ================= 시작 ================= */
@@ -406,16 +406,37 @@ function sHome(){
   const my=myRecord();
   return `<div class="who">${esc(St.cls)} ${esc(St.name)} 학생</div><div class="ptitle">오늘의 숙제</div>${cards||'<div class="meta" style="padding:8px 4px">받은 숙제가 없어요.</div>'}${my}<button class="btn sm line" id="lout" style="align-self:center;margin-top:8px">로그아웃</button>`;
 }
+/* 틀린 문제 표시: 번호 숙제는 '17', 쪽수 숙제는 '12-3'(12쪽 3번) */
+const cmpW=(x,y)=>{const a=String(x).split('-').map(Number),b=String(y).split('-').map(Number);return a[0]-b[0]||((a[1]||0)-(b[1]||0));};
+const wkey=k=>String(k).includes('-')?String(k):+k;
+const wkeys=r=>Object.keys(r||{}).filter(n=>r[n]==='x').sort(cmpW).map(wkey);
+const wl=k=>String(k).replace(/^(\d+)-(\d+)$/,'$1쪽 $2번');
+const wjoin=a=>a.map(wl).join(', ');
+const wname=a=>a.length&&String(a[0]).includes('-')?'틀린 문제':'틀린 번호';
+const scoreTxt=r=>r.tot?`${r.ok} / ${r.tot}`:(wkeys(r.r).length?`틀린 ${wkeys(r.r).length}개`:'틀린 것 없음');
+/* 마감 날짜와 시간. '24:00' 은 그날 밤 12시 */
+const dueOf=(date,time)=>!time||time==='24:00'?midnightOf(date):new Date(`${date}T${time}:00+09:00`).toISOString();
+function dueParts(ts){
+  const d=new Date(ts), hm=d.toLocaleTimeString('en-GB',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit'});
+  const mid=hm==='00:00'||hm==='24:00';
+  return {date:new Date(d.getTime()-(mid?1000:0)).toLocaleDateString('en-CA',{timeZone:'Asia/Seoul'}),time:mid?'24:00':hm};
+}
+function timeOpts(sel){
+  const list=[]; for(let h=7;h<24;h++) list.push(`${String(h).padStart(2,'0')}:00`,`${String(h).padStart(2,'0')}:30`); list.push('24:00');
+  if(sel&&!list.includes(sel)) list.push(sel);
+  const label=v=>{ if(v==='24:00') return '밤 12시'; const [h,m]=v.split(':').map(Number); return `${h<12?'오전':'오후'} ${h%12||12}시${m?' '+m+'분':''}`; };
+  return list.map(v=>`<option value="${v}" ${v===(sel||'24:00')?'selected':''}>${label(v)}</option>`).join('');
+}
 function photoCard(a,late,h){
   let pill,act='',past=false; const r=a.result||{};
   if(a.done&&r.wait){ past=true; pill='<span class="pill">채점 전</span>'; act=`<div class="meta">사진 ${a.photo_n}장 제출 완료. 선생님이 채점하면 결과가 여기에 나와요.</div>`; }
-  else if(a.done){ past=true; const wrong=Object.keys(r.r||{}).filter(n=>r.r[n]==='x').sort((x,y)=>x-y);
-    pill=`<span class="pill">${r.ok} / ${r.tot}</span>`;
-    act=`<div class="meta">${wrong.length?'틀린 번호: '+wrong.join(', '):'틀린 문제가 없어요.'}</div>`;
+  else if(a.done){ past=true; const wrong=wkeys(r.r);
+    pill=`<span class="pill">${r.tot?r.ok+' / '+r.tot:(wrong.length?'틀린 '+wrong.length+'개':'채점 끝')}</span>`;
+    act=`<div class="meta">${wrong.length?wname(wrong)+': '+wjoin(wrong):'틀린 문제가 없어요.'}</div>`;
     if(wrong.length){
       if(r.fix==='sent') act+='<div class="meta">고친 사진을 보냈어요. 선생님이 확인하고 있어요.</div>';
-      else if(r.fix==='done') act+=`<div class="meta">${(r.still||[]).length?'아직 틀린 번호: '+r.still.join(', '):'고친 문제를 선생님이 모두 확인했어요.'}</div>`;
-      else { past=false; act+=`<button class="btn" data-act="fix" data-aid="${a.id}">틀린 문제 고쳐서 사진 올리기</button>`; }
+      else if(r.fix==='done') act+=`<div class="meta">${(r.still||[]).length?'아직 '+wname(r.still)+': '+wjoin(r.still):'고친 문제를 선생님이 모두 확인했어요.'}</div>`;
+      else { past=false; act+=`<div class="meta"><b>틀린 문제는 책이나 노트에 고쳐 풀고 채점해 와요.</b> 그 쪽을 찍어 올려 주세요.</div><button class="btn" data-act="fix" data-aid="${a.id}">틀린 문제 고쳐서 사진 올리기</button>`; }
     } }
   else if(!late){ pill='<span class="pill warn">'+(isToday(a.due)?'오늘 마감':'해야 해요')+'</span>'; act=`<button class="btn" data-act="photo" data-aid="${a.id}">사진 올리러 가기</button>`; }
   else { pill='<span class="pill bad">기한 지남</span>';
@@ -430,7 +451,7 @@ function sPhoto(){
   const thumbs=P.files.map((f,i)=>`<div class="ph"><img src="${f.url}" alt="${i+1}번째 사진"><button type="button" data-phdel="${i}" aria-label="${i+1}번째 사진 빼기" ${P.busy?'disabled':''}>×</button></div>`).join('');
   const add=P.files.length<20&&!P.busy?'<label class="add"><b>+</b>사진 추가<input type="file" accept="image/*" multiple id="phin"></label>':'';
   return `<div class="who">${esc(P.title)}</div>
-   <div class="meta" style="padding:0 4px">${P.fix?`틀린 번호 ${esc(P.wrong.join(', '))}번을 고친 쪽을 찍어 주세요.`:`${P.from}~${P.to}번을 푼 쪽을 모두 찍어 주세요. 여러 장 올릴 수 있어요.`}</div>
+   <div class="meta" style="padding:0 4px">${P.fix?`${wname(P.wrong)}: ${esc(wjoin(P.wrong))}<br>책이나 노트에 고쳐 풀고 채점한 뒤 그 쪽을 찍어 주세요.`:`${P.from}~${P.to}${P.unit==='page'?'쪽':'번'} 숙제를 <b>순서대로 한 쪽씩</b> 찍어서 올려 주세요.`}</div>
    <div class="phs">${thumbs}${add}</div>
    <div class="meta" style="padding:0 4px">${P.files.length}장${P.prep?', 사진 준비 중이에요...':''}</div>
    <button class="btn" data-act="phsend" id="phsend" ${!P.files.length||P.busy||P.prep?'disabled':''}>${P.busy?esc(P.msg||'올리는 중이에요...'):(P.fix?'고친 사진 보내기':'제출하기')}</button>
@@ -455,8 +476,8 @@ async function addPhotos(list){
 }
 function openPhoto(aid,fix){
   const a=St.home.assignments.find(x=>x.id===aid); if(!a) return;
-  const r=a.result||{}; const wrong=Object.keys(r.r||{}).filter(n=>r.r[n]==='x').sort((x,y)=>x-y);
-  St.pw={aid,title:a.title,from:a.from_num,to:a.to_num,fix:!!fix,wrong,files:[],busy:false,prep:false,msg:''}; St.screen='photo'; render();
+  const r=a.result||{}; const wrong=wkeys(r.r);
+  St.pw={aid,unit:a.unit,title:a.title,from:a.from_num,to:a.to_num,fix:!!fix,wrong,files:[],busy:false,prep:false,msg:''}; St.screen='photo'; render();
 }
 async function photoSend(){
   const P=St.pw; if(!P||!P.files.length||P.busy) return;
@@ -626,7 +647,7 @@ const byName=(x,y)=>x.localeCompare(y,'ko',{numeric:true});
 function curCourse(){ const has=Te.d.books.map(courseOf); const cs=has.includes('기타')?[...COURSES,'기타']:COURSES; if(!cs.includes(Te.course)) Te.course=cs.find(c=>has.includes(c))||cs[0]; return cs; }
 function courseHTML(){ const cs=curCourse(); return `<div style="display:flex;flex-wrap:wrap;gap:6px">${cs.map(c=>`<button type="button" class="btn sm ${c===Te.course?'':'line'}" data-course="${esc(c)}" aria-pressed="${c===Te.course}">${esc(c)}</button>`).join('')}</div>`; }
 const courseBooks=()=>Te.d.books.filter(b=>courseOf(b)===Te.course).sort((x,y)=>byName(x.name,y.name));
-const bookOpts=()=>{ const o=courseBooks().map(b=>`<option value="${b.id}" ${b.id===Te.book?'selected':''}>${esc(b.name)} (${b.max}번까지)</option>`).join('');
+const bookOpts=()=>{ const o=courseBooks().map(b=>`<option value="${b.id}" ${b.id===Te.book?'selected':''}>${esc(b.name)}${Te.nmode==='photo'?'':` (${b.max}번까지)`}</option>`).join('');
   if(Te.nmode==='photo') return o+`<option value="__free" ${Te.book==='__free'?'selected':''}>목록에 없는 교재 (이름 직접 적기)</option>`;
   return o||'<option value="">이 과정에는 아직 교재가 없어요</option>'; };
 function pickCourse(c){
@@ -642,14 +663,14 @@ function tHw(){
     const dest=d.targets.filter(t=>t.assignment_id===a.id).map(t=>t.class_id?cName(t.class_id):sName(t.student_id)).join(', ');
     return `<tr class="click" data-open="${a.id}"><td>${esc(a.title)}${a.mode==='photo'?' <span class="pill">사진</span>':''}</td><td>${esc(dest)}</td><td>${fmt(a.due)}</td><td>${dn} / ${tg.length}</td></tr>`;}).join('');
   return `<div class="grid">
-   <div class="panel"><h2>새 숙제 내기<small>고른 날짜 밤 12시에 마감돼요</small></h2>
+   <div class="panel"><h2>새 숙제 내기<small>고른 날짜와 시간에 마감돼요</small></h2>
     <div class="fld">제출 방식<div class="mode"><button type="button" class="btn sm ${Te.nmode==='photo'?'line':''}" data-nmode="answer" aria-pressed="${Te.nmode!=='photo'}">답 입력 (자동채점)</button><button type="button" class="btn sm ${Te.nmode==='photo'?'':'line'}" data-nmode="photo" aria-pressed="${Te.nmode==='photo'}">사진 제출 (선생님 채점)</button></div></div>
-    <div class="meta" id="nmhint">${Te.nmode==='photo'?'학생은 푼 쪽 사진만 올리고, 선생님이 틀린 번호를 눌러 채점해요. 앱에 없는 교재도 이름만 적으면 돼요.':'학생이 답을 입력하면 정답표로 자동채점해요.'}</div>
+    <div class="meta" id="nmhint">${Te.nmode==='photo'?'범위는 쪽수로 내요. 학생은 푼 쪽 사진을 올리고, 선생님은 틀린 문제를 눌러 채점해요. 앱에 없는 교재도 이름만 적으면 돼요.':'학생이 답을 입력하면 정답표로 자동채점해요.'}</div>
     <div class="fld">과정${courseHTML()}</div>
     <div class="fld">교재<select id="nb">${bookOpts()}</select></div>
     <div class="fld" id="nbnw" style="${Te.nmode==='photo'&&Te.book==='__free'?'':'display:none'}">교재 이름<input id="nbn" type="text" placeholder="예: RPM 공통수학1" autocomplete="off"></div>
-    <div class="row"><div class="fld">시작 번호<input id="nf" type="number" min="1" value="1"></div><div class="fld">끝 번호<input id="nt" type="number" min="1" value="16"></div></div>
-    <div class="fld">제출 마감 날짜 (밤 12시)<input id="nd" type="date" value="${new Date(Date.now()+864e5).toLocaleDateString('en-CA',{timeZone:'Asia/Seoul'})}" min="${today}"></div>
+    <div class="row"><div class="fld"><span id="nflab">${Te.nmode==='photo'?'시작 쪽':'시작 번호'}</span><input id="nf" type="number" min="1" value="${Te.nmode==='photo'?'':1}"></div><div class="fld"><span id="ntlab">${Te.nmode==='photo'?'끝 쪽':'끝 번호'}</span><input id="nt" type="number" min="1" value="${Te.nmode==='photo'?'':16}"></div></div>
+    <div class="row"><div class="fld">마감 날짜<input id="nd" type="date" value="${new Date(Date.now()+864e5).toLocaleDateString('en-CA',{timeZone:'Asia/Seoul'})}" min="${today}"></div><div class="fld">마감 시간<select id="ntime">${timeOpts()}</select></div></div>
     <div class="fld">반 전체에게</div>
     <div class="classes">${d.classes.map(c=>`<label><input type="checkbox" name="nc" value="${c.id}">${esc(c.name)} (${d.students.filter(s=>s.class_id===c.id&&s.active).length}명)</label>`).join('')||'<span class="meta">먼저 반과 학생을 등록해 주세요.</span>'}</div>
     <div class="fld">학생 따로 더하기 (선택, 여러 명은 Ctrl이나 Command를 누르고 선택)<select id="ns" multiple size="5">${d.classes.map(c=>`<optgroup label="${esc(c.name)}">${d.students.filter(s=>s.class_id===c.id&&s.active).map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')}</optgroup>`).join('')}</select></div>
@@ -666,7 +687,7 @@ function tDetail(aid){
     if(a.mode==='photo'&&s&&s.done){ const r=s.result||{}; const n=(s.photos||[]).filter(p=>!p.old).length;
       const ps=r.wait?['채점 전','warn']:r.fix==='sent'?['고친 사진 옴','warn']:['채점 끝','ok'];
       const lateSub=s.submitted_at&&new Date(s.submitted_at).getTime()>new Date(e.due).getTime();
-      return `<tr class="click" data-stu="${sid}"><td>${esc(sName(sid))}</td><td><span class="pill ${ps[1]}">${ps[0]}</span> <span class="meta">사진 ${n}장${lateSub?', 늦게 냄':''}</span>${e.ext?' <span class="meta">미룸</span>':''}</td><td>${r.wait?'':r.ok+' / '+r.tot}</td></tr>`; }
+      return `<tr class="click" data-stu="${sid}"><td>${esc(sName(sid))}</td><td><span class="pill ${ps[1]}">${ps[0]}</span> <span class="meta">사진 ${n}장${lateSub?', 늦게 냄':''}</span>${e.ext?' <span class="meta">미룸</span>':''}</td><td>${r.wait?'':scoreTxt(r)}</td></tr>`; }
     return `<tr class="click" data-stu="${sid}"><td>${esc(sName(sid))}</td><td><span class="pill ${st[1]}">${st[0]}</span>${e.ext?' <span class="meta">미룸</span>':''}${e.over?' <span class="meta">개별</span>':''}</td><td>${s&&s.done?s.result.ok+' / '+s.result.tot:''}</td></tr>`;}).join('');
   return `<h2 style="margin-top:6px">${esc(a.title)}<small>학생별</small></h2>
    <div class="tw"><table><thead><tr><th>학생</th><th>상태</th><th>점수</th></tr></thead><tbody>${rows}</tbody></table></div>
@@ -724,8 +745,8 @@ function pageView(pos,g){
 function tStudentPanel(a,sid){
   const e=tEff(a,sid), s=tSub(a,sid);
   const ov=`<div class="box"><b>${esc(sName(sid))} 학생만 바꾸기</b>
-    <div class="row"><div class="fld">시작<input id="ofrom" type="number" min="1" value="${e.from}"></div><div class="fld">끝<input id="oto" type="number" min="1" value="${e.to}"></div>
-    <div class="fld">마감 날짜 (밤 12시)<input id="odue" type="date" value="${new Date(new Date(e.due).getTime()-1000).toLocaleDateString('en-CA',{timeZone:'Asia/Seoul'})}"></div></div>
+    <div class="row"><div class="fld">시작${a.unit==='page'?' 쪽':''}<input id="ofrom" type="number" min="1" value="${e.from}"></div><div class="fld">끝${a.unit==='page'?' 쪽':''}<input id="oto" type="number" min="1" value="${e.to}"></div>
+    <div class="fld">마감 날짜<input id="odue" type="date" value="${dueParts(e.due).date}"></div><div class="fld">마감 시간<select id="otime">${timeOpts(dueParts(e.due).time)}</select></div></div>
     <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn sm" id="osave">이 학생만 저장</button><button class="btn sm line" id="oreset">반 숙제와 같게 되돌리기</button></div></div>`;
   if(!(s&&s.done)) return `<div class="meta">아직 제출하지 않았어요.</div>${ov}`;
   if(a.mode==='photo') return tPhotoPanel(a,sid)+ov;
@@ -757,39 +778,59 @@ function tPhotoPanel(a,sid){
   if(!P||P.key!==a.id+'|'+sid) return '<div class="meta">사진을 불러오는 중이에요...</div>';
   const pics=list=>list.length?`<div class="tph">${list.map((p,i)=>p.gone?'<div class="meta">4주가 지나 지운 사진이에요.</div>':p.url?`<a href="${p.url}" target="_blank" rel="noopener" title="크게 보기"><img src="${p.url}" alt="${i+1}번째 사진" loading="lazy"></a>`:'<div class="meta">사진을 열지 못했어요.</div>').join('')}</div>`:'<div class="meta">사진이 없어요.</div>';
   const first=P.photos.filter(p=>p.round!==2), fixp=P.photos.filter(p=>p.round===2);
-  const nums=[]; for(let n=e.from;n<=e.to;n++) nums.push(n);
+  const page=a.unit==='page';
+  const nums=[]; if(!page) for(let n=e.from;n<=e.to;n++) nums.push(n);
   const lateSub=s.submitted_at&&new Date(s.submitted_at).getTime()>new Date(e.due).getTime();
   const tot=nums.length, bad=nums.filter(n=>P.wrong.has(n)).length;
   let html=`<h2 style="margin-top:6px">${esc(sName(sid))} 사진 채점<small>${fmt(s.submitted_at)} 제출${lateSub?', 늦게 냄':''}</small></h2>
    ${pics(first)}
-   <div class="meta">틀린 번호를 누르세요. 다시 누르면 취소돼요. 사진을 누르면 크게 볼 수 있어요.</div>
-   <div class="npad">${nums.map(n=>`<button type="button" class="${P.wrong.has(n)?'x':''}" data-pn="${n}" aria-pressed="${P.wrong.has(n)}">${n}</button>`).join('')}</div>
-   <div class="meta" id="phscore">${tot-bad} / ${tot}${r.wait?', 아직 저장 전':''}</div>
+   <div class="meta">${page?'틀린 문제의 쪽을 고르고 번호를 누르세요.':'틀린 번호를 누르세요.'} 다시 누르면 취소돼요. 사진을 누르면 크게 볼 수 있어요.</div>
+   ${page?`<div id="pgpick">${pickHTML(P,e)}</div>`:`<div class="npad">${nums.map(n=>`<button type="button" class="${P.wrong.has(n)?'x':''}" data-pn="${n}" aria-pressed="${P.wrong.has(n)}">${n}</button>`).join('')}</div>`}
+   <div class="meta" id="phscore">${page?pickSum(P):`${tot-bad} / ${tot}`}${r.wait?', 아직 저장 전':''}</div>
    <div class="row"><button class="btn sm" id="phsave">채점 저장</button><button class="btn sm" id="phnext">저장하고 다음 학생</button><button class="btn sm line" id="phredo">다시 제출 요청</button></div>`;
   if(fixp.length||r.fix){
-    const wrongNow=Object.keys(r.r||{}).filter(n=>r.r[n]==='x').map(Number).sort((x,y)=>x-y);
+    const wrongNow=wkeys(r.r);
     html+=`<h2 style="margin-top:10px">고친 사진<small>${r.fix==='done'?'확인 끝':'확인 전'}</small></h2>${pics(fixp)}
-     <div class="meta">고친 것을 보고, 아직 틀린 번호만 빨갛게 두세요.</div>
-     <div class="npad">${wrongNow.map(n=>`<button type="button" class="${P.still.has(n)?'x':''}" data-ps="${n}" aria-pressed="${P.still.has(n)}">${n}</button>`).join('')||'<span class="meta">틀린 번호가 없어요.</span>'}</div>
+     <div class="meta">고친 것을 보고, 아직 틀린 것만 빨갛게 두세요.</div>
+     <div class="npad" ${page?'style="grid-template-columns:repeat(auto-fill,minmax(96px,1fr))"':''}>${wrongNow.map(n=>`<button type="button" class="${P.still.has(n)?'x':''}" data-ps="${n}" aria-pressed="${P.still.has(n)}">${wl(n)}</button>`).join('')||'<span class="meta">틀린 번호가 없어요.</span>'}</div>
      <button class="btn sm" id="phfix" style="align-self:flex-start">고친 것 확인 저장</button>`;
   }
-  return html+(a.book_id?'<button class="btn sec" data-note="1">이 학생 오답 노트 만들기</button>':'');
+  return html+(a.book_id&&!page?'<button class="btn sec" data-note="1">이 학생 오답 노트 만들기</button>':'');
+}
+/* 쪽수 숙제 채점: 쪽을 고르고 틀린 번호를 누른다 */
+const pickSum=P=>P.wrong.size?'틀린 문제: '+wjoin([...P.wrong].sort(cmpW)):'틀린 문제 없음';
+function pickHTML(P,e){
+  const pages=[]; for(let p=e.from;p<=e.to;p++) pages.push(p);
+  if(!pages.includes(P.page)) P.page=pages[0];
+  const mine=p=>[...P.wrong].filter(k=>String(k).startsWith(p+'-'));
+  const top=Math.max(P.max||20,...mine(P.page).map(k=>+String(k).split('-')[1]));
+  return `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">${pages.map(p=>`<button type="button" class="btn sm ${p===P.page?'':'line'}" data-pg="${p}" aria-pressed="${p===P.page}">${p}쪽${mine(p).length?' ('+mine(p).length+')':''}</button>`).join('')}</div>
+    <div class="npad">${Array.from({length:top},(_,i)=>i+1).map(n=>{const k=P.page+'-'+n; return `<button type="button" class="${P.wrong.has(k)?'x':''}" data-pk="${k}" aria-pressed="${P.wrong.has(k)}" aria-label="${P.page}쪽 ${n}번">${n}</button>`;}).join('')}</div>
+    <button type="button" class="btn sm line" data-pmore="1" style="margin-top:8px">번호 더 보기</button>`;
+}
+function bindPick(){
+  const box=$('#pgpick'); if(!box) return;
+  const P=Te.ph, a=Te.d.assignments.find(x=>x.id===Te.aid), e=tEff(a,Te.sid);
+  const draw=()=>{ box.innerHTML=pickHTML(P,e); bindPick(); const sc=$('#phscore'); if(sc) sc.textContent=pickSum(P)+(P.dirty?', 저장 전':''); };
+  $$('[data-pg]').forEach(b=>b.onclick=()=>{P.page=+b.dataset.pg; draw();});
+  $$('[data-pk]').forEach(b=>b.onclick=()=>{const k=b.dataset.pk; if(P.wrong.has(k)) P.wrong.delete(k); else P.wrong.add(k); P.dirty=true; draw();});
+  $$('[data-pmore]').forEach(b=>b.onclick=()=>{P.max=$$('[data-pk]').length+10; draw();});
 }
 async function loadPhotos(a,sid){
   const full=await must(sb.from('submissions').select('photos,result').eq('assignment_id',a.id).eq('student_id',sid).single());
   const list=(full.photos||[]).filter(p=>!p.old);
   const live=list.filter(p=>!p.gone).map(p=>p.path); const urls={};
   if(live.length){ const res=await sb.storage.from('hwphotos').createSignedUrls(live,3600); (res.data||[]).forEach(x=>{ if(x.signedUrl) urls[x.path]=x.signedUrl; }); }
-  const rr=(full.result&&full.result.r)||{}; const wrong=Object.keys(rr).filter(n=>rr[n]==='x').map(Number);
+  const rr=(full.result&&full.result.r)||{}; const wrong=wkeys(rr);
   Te.ph={key:a.id+'|'+sid,at:Date.now(),photos:list.map(p=>({...p,url:urls[p.path]})),wrong:new Set(wrong),
     still:new Set(full.result&&Array.isArray(full.result.still)?full.result.still:wrong),dirty:false};
-  if(a.book_id){ const e=tEff(a,sid); const its=await must(sb.from('items').select('num,tag,type,answer').eq('book_id',a.book_id).gte('num',e.from).lte('num',e.to));
+  if(a.book_id&&a.unit!=='page'){ const e=tEff(a,sid); const its=await must(sb.from('items').select('num,tag,type,answer').eq('book_id',a.book_id).gte('num',e.from).lte('num',e.to));
     const items={}; its.forEach(i=>items[i.num]=i); Te.grade={key:a.id+'|'+sid,r:{...rr},answers:{},checked:{},ov:{},items}; }
 }
 async function phSave(next){
   const a=Te.d.assignments.find(x=>x.id===Te.aid), sid=Te.sid, P=Te.ph, s=tSub(a,sid), e=tEff(a,sid); if(!P) return;
-  const r={}; for(let n=e.from;n<=e.to;n++) r[n]=P.wrong.has(n)?'x':'o';
-  const c=countR(r), old=s.result||{}; const res={r,ok:c.ok,tot:c.tot,chk:0};
+  const r={}; if(a.unit==='page') P.wrong.forEach(k=>r[k]='x'); else for(let n=e.from;n<=e.to;n++) r[n]=P.wrong.has(n)?'x':'o';
+  const c=a.unit==='page'?{ok:0,tot:0}:countR(r), old=s.result||{}; const res={r,ok:c.ok,tot:c.tot,chk:0};
   if(old.fix) res.fix=old.fix; if(old.still) res.still=old.still.filter(n=>r[n]==='x');
   try{ await must(sb.from('submissions').update({result:res}).eq('assignment_id',a.id).eq('student_id',sid)); }
   catch(x){ toast(errMsg(x)); return; }
@@ -802,8 +843,8 @@ async function phSave(next){
 }
 async function phFix(){
   const a=Te.d.assignments.find(x=>x.id===Te.aid), sid=Te.sid, P=Te.ph, s=tSub(a,sid); if(!P||!s.result) return;
-  const wrong=Object.keys(s.result.r||{}).filter(n=>s.result.r[n]==='x').map(Number);
-  const res={...s.result,fix:'done',still:wrong.filter(n=>P.still.has(n)).sort((x,y)=>x-y)};
+  const wrong=wkeys(s.result.r);
+  const res={...s.result,fix:'done',still:wrong.filter(n=>P.still.has(n))};
   try{ await must(sb.from('submissions').update({result:res}).eq('assignment_id',a.id).eq('student_id',sid)); s.result=res; render(); toast('고친 것 확인을 저장했어요.'); }
   catch(x){ toast(errMsg(x)); }
 }
@@ -928,11 +969,11 @@ function svInit(){ return Te.sv||(Te.sv={sid:null,q:'',cls:'all',sel:{},excl:{}}
 function svRows(sid){
   const d=Te.d, rows=[];
   d.assignments.forEach(a=>{ if(!tTargets(a).includes(sid)) return; const sub=tSub(a,sid); const e=tEff(a,sid);
-    const done=!!(sub&&sub.done); const wrong=done?Object.keys(sub.result.r||{}).filter(n=>sub.result.r[n]==='x').map(Number).sort((x,y)=>x-y):[];
+    const done=!!(sub&&sub.done); const wrong=done?wkeys(sub.result.r):[];
     rows.push({a,e,done,sub,wrong}); });
   return rows.sort((x,y)=>new Date(y.e.due)-new Date(x.e.due));
 }
-function svDefaultSel(sid){ const V=svInit(); V.sel={}; V.excl={}; svRows(sid).forEach(r=>{ if(r.wrong.length&&r.a.book_id) V.sel[r.a.id]=true; }); }
+function svDefaultSel(sid){ const V=svInit(); V.sel={}; V.excl={}; svRows(sid).forEach(r=>{ if(r.wrong.length&&r.a.book_id&&r.a.unit!=='page') V.sel[r.a.id]=true; }); }
 function svListHTML(){
   const d=Te.d, V=svInit(), q=V.q.trim();
   const studs=d.students.filter(s=>(V.cls==='all'||s.class_id===V.cls)&&(!q||s.name.includes(q)));
@@ -950,14 +991,14 @@ function tSv(){
   const all=studentStat(list,'all'), mon=studentStat(list,'month');
   let selA=0,selW=0;
   const body=rows.map(r=>{
-    const can=r.wrong.length>0&&r.a.book_id; const on=!!V.sel[r.a.id]&&can;
+    const can=r.wrong.length>0&&r.a.book_id&&r.a.unit!=='page'; const on=!!V.sel[r.a.id]&&can;
     const kept=r.wrong.filter(n=>!V.excl[r.a.id+'|'+n]);
     if(on){ selA++; selW+=kept.length; }
     const st=r.done?['제출 완료','ok']:(new Date(r.e.due).getTime()<Date.now()?['기한 지남','bad']:['해야 해요','warn']);
     return `<tr class="svrow"><td><input type="checkbox" data-svsel="${r.a.id}" ${on?'checked':''} ${can?'':'disabled'} aria-label="${esc(r.a.title)} 선택"></td>
       <td>${fmt(r.e.due)}</td><td>${esc(r.a.title)}${r.a.book_id||r.a.mode==='photo'?'':' <span class="pill bad">교재 정리됨</span>'}</td>
-      <td>${r.done?(r.sub.result&&r.sub.result.wait?`<button class="btn sm" data-svgrade="${r.a.id}">채점하기</button>`:`${r.sub.result.ok} / ${r.sub.result.tot}${r.a.mode==='photo'&&r.sub.result.fix==='sent'?` <button class="btn sm" data-svgrade="${r.a.id}">고친 사진 확인</button>`:r.a.mode==='photo'?` <button class="btn sm line" data-svgrade="${r.a.id}">사진 보기</button>`:''}`):`<span class="pill ${st[1]}">${st[0]}</span>`}</td>
-      <td>${r.wrong.length?`<div class="chips">${r.wrong.map(n=>`<button class="${V.excl[r.a.id+'|'+n]?'off':''}" data-svx="${r.a.id}|${n}" title="누르면 오답 노트에서 빼거나 다시 넣어요">${n}</button>`).join('')}</div>`:(r.done?(r.sub.result&&r.sub.result.wait?'<span class="meta">채점 전</span>':'<span class="meta">없음</span>'):'')}</td></tr>`;
+      <td>${r.done?(r.sub.result&&r.sub.result.wait?`<button class="btn sm" data-svgrade="${r.a.id}">채점하기</button>`:`${r.a.mode==='photo'?scoreTxt(r.sub.result):r.sub.result.ok+' / '+r.sub.result.tot}${r.a.mode==='photo'&&r.sub.result.fix==='sent'?` <button class="btn sm" data-svgrade="${r.a.id}">고친 사진 확인</button>`:r.a.mode==='photo'?` <button class="btn sm line" data-svgrade="${r.a.id}">사진 보기</button>`:''}`):`<span class="pill ${st[1]}">${st[0]}</span>`}</td>
+      <td>${r.wrong.length?`<div class="chips">${r.wrong.map(n=>`<button class="${V.excl[r.a.id+'|'+n]?'off':''}" data-svx="${r.a.id}|${n}" title="누르면 오답 노트에서 빼거나 다시 넣어요">${wl(n)}</button>`).join('')}</div>`:(r.done?(r.sub.result&&r.sub.result.wait?'<span class="meta">채점 전</span>':'<span class="meta">없음</span>'):'')}</td></tr>`;
   }).join('');
   const detail=`<div class="panel" style="grid-column:1/-1"><h2>${esc(s.name)}<small>${esc(cName(s.class_id))}</small></h2>
     <div class="meta">전체 숙제 ${all.dn} / ${all.n}개 제출${all.tot?`, 정답률 ${Math.round(all.ok*100/all.tot)}%`:''}. 이번 달 ${mon.dn} / ${mon.n}개.</div>
@@ -968,7 +1009,7 @@ function tSv(){
   return `<div class="grid">${finder}${detail}</div>`;
 }
 async function svBuildNote(){
-  const V=svInit(), sid=V.sid; const rows=svRows(sid).filter(r=>V.sel[r.a.id]&&r.a.book_id&&r.wrong.length).sort((x,y)=>new Date(x.e.due)-new Date(y.e.due));
+  const V=svInit(), sid=V.sid; const rows=svRows(sid).filter(r=>V.sel[r.a.id]&&r.a.book_id&&r.a.unit!=='page'&&r.wrong.length).sort((x,y)=>new Date(x.e.due)-new Date(y.e.due));
   const byBook={}; rows.forEach(r=>{ r.wrong.forEach(n=>{ if(V.excl[r.a.id+'|'+n]) return; (byBook[r.a.book_id]=byBook[r.a.book_id]||new Set()).add(n); }); });
   if(!Object.keys(byBook).length){ toast('선택한 숙제에 틀린 문항이 없어요.'); return; }
   const meta={};
@@ -1189,7 +1230,8 @@ function bind(){
   $$('[data-pn]').forEach(b=>b.onclick=()=>{ const P=Te.ph; if(!P) return; const n=+b.dataset.pn; if(P.wrong.has(n)) P.wrong.delete(n); else P.wrong.add(n);
     const on=P.wrong.has(n); b.classList.toggle('x',on); b.setAttribute('aria-pressed',on); P.dirty=true;
     const all=$$('[data-pn]').length; const sc=$('#phscore'); if(sc) sc.textContent=`${all-P.wrong.size} / ${all}, 저장 전`; });
-  $$('[data-ps]').forEach(b=>b.onclick=()=>{ const P=Te.ph; if(!P) return; const n=+b.dataset.ps; if(P.still.has(n)) P.still.delete(n); else P.still.add(n);
+  bindPick();
+  $$('[data-ps]').forEach(b=>b.onclick=()=>{ const P=Te.ph; if(!P) return; const n=wkey(b.dataset.ps); if(P.still.has(n)) P.still.delete(n); else P.still.add(n);
     const on=P.still.has(n); b.classList.toggle('x',on); b.setAttribute('aria-pressed',on); P.dirty=true; });
   const phs=$('#phsave'); if(phs) phs.onclick=()=>phSave(false);
   const phn=$('#phnext'); if(phn) phn.onclick=()=>phSave(true);
@@ -1242,9 +1284,11 @@ async function doLogin(){
 function setNmode(m){
   Te.nmode=m;
   $$('[data-nmode]').forEach(x=>{const on=x.dataset.nmode===m; x.classList.toggle('line',!on); x.setAttribute('aria-pressed',on);});
-  const h=$('#nmhint'); if(h) h.textContent=m==='photo'?'학생은 푼 쪽 사진만 올리고, 선생님이 틀린 번호를 눌러 채점해요. 앱에 없는 교재도 이름만 적으면 돼요.':'학생이 답을 입력하면 정답표로 자동채점해요.';
+  const h=$('#nmhint'); if(h) h.textContent=m==='photo'?'범위는 쪽수로 내요. 학생은 푼 쪽 사진을 올리고, 선생님은 틀린 문제를 눌러 채점해요. 앱에 없는 교재도 이름만 적으면 돼요.':'학생이 답을 입력하면 정답표로 자동채점해요.';
   const sel=$('#nb'); if(sel){ if(m!=='photo'&&Te.book==='__free') Te.book=null; sel.innerHTML=bookOpts(); Te.book=sel.value; }
   const w=$('#nbnw'); if(w) w.style.display=(m==='photo'&&Te.book==='__free')?'':'none';
+  const fl=$('#nflab'), tl=$('#ntlab'); if(fl) fl.textContent=m==='photo'?'시작 쪽':'시작 번호'; if(tl) tl.textContent=m==='photo'?'끝 쪽':'끝 번호';
+  const nf=$('#nf'), nt=$('#nt'); if(nf&&nt){ nf.value=m==='photo'?'':1; nt.value=m==='photo'?'':16; }
   const mk=$('#mk'); if(mk) mk.disabled=!(Te.d.books.length||m==='photo');
 }
 async function newHw(){
@@ -1253,13 +1297,14 @@ async function newHw(){
   const bname=free?$('#nbn').value.trim():(book?book.name:'');
   if(free&&!bname){toast('교재 이름을 적어 주세요.');return;}
   if(!free&&!book){toast(photo?'교재를 고르거나, 목록에 없는 교재를 골라 이름을 적어 주세요.':'이 과정에는 아직 교재가 없어요.');return;}
-  const f=+$('#nf').value, t=+$('#nt').value, max=book?book.max:2000;
-  if(!f||!t||f>t||t>max){toast(book?`번호를 확인해 주세요. 이 교재는 1~${max}번이에요.`:'번호를 확인해 주세요.');return;}
+  const f=+$('#nf').value, t=+$('#nt').value, max=photo?2000:(book?book.max:2000);
+  if(!f||!t||f>t||t>max){toast(photo?'쪽수를 확인해 주세요.':(book?`번호를 확인해 주세요. 이 교재는 1~${max}번이에요.`:'번호를 확인해 주세요.'));return;}
+  if(photo&&t-f+1>20){toast('사진은 20장까지라 20쪽 이하로 내 주세요.');return;}
   const cls=$$('[name=nc]:checked').map(i=>i.value), sel=[...$('#ns').selectedOptions].map(o=>o.value);
   if(!cls.length&&!sel.length){toast('반이나 학생을 하나 이상 골라 주세요.');return;}
   const date=$('#nd').value; if(!date){toast('제출 마감 날짜를 골라 주세요.');return;}
   try{
-    const a=await must(sb.from('assignments').insert({book_id:book?book.id:null,book_name:bname,from_num:f,to_num:t,due:midnightOf(date),title:`${bname} ${f}~${t}번`,mode:photo?'photo':'answer'}).select().single());
+    const a=await must(sb.from('assignments').insert({book_id:book?book.id:null,book_name:bname,from_num:f,to_num:t,due:dueOf(date,$('#ntime').value),title:`${bname} ${f}~${t}${photo?'쪽':'번'}`,mode:photo?'photo':'answer',unit:photo?'page':'num'}).select().single());
     const rows=cls.map(c=>({assignment_id:a.id,class_id:c})).concat(sel.map(s=>({assignment_id:a.id,student_id:s})));
     await must(sb.from('assignment_targets').insert(rows));
     await teacherLoad(); Te.aid=a.id; Te.sid=null; render(); toast('숙제를 냈어요. 학생 폰에서 바로 보여요.');
@@ -1293,10 +1338,11 @@ async function gradeSub(n,i,want){
 }
 async function saveOverride(){
   const a=Te.d.assignments.find(x=>x.id===Te.aid), sid=Te.sid;
-  const f=+$('#ofrom').value,t=+$('#oto').value; const book=Te.d.books.find(b=>b.id===a.book_id); const max=book?book.max:9999;
-  if(!f||!t||f>t||t>max){toast('번호를 확인해 주세요.');return;}
+  const f=+$('#ofrom').value,t=+$('#oto').value; const book=Te.d.books.find(b=>b.id===a.book_id); const max=a.unit==='page'?9999:(book?book.max:9999);
+  if(!f||!t||f>t||t>max){toast(a.unit==='page'?'쪽수를 확인해 주세요.':'번호를 확인해 주세요.');return;}
+  if(a.unit==='page'&&t-f+1>20){toast('사진은 20장까지라 20쪽 이하로 내 주세요.');return;}
   const dv=$('#odue').value;
-  try{ await must(sb.from('overrides').upsert({assignment_id:a.id,student_id:sid,from_num:f,to_num:t,due:dv?midnightOf(dv):a.due})); await teacherLoad(); render(); toast(sName(sid)+' 학생만 바뀌었어요.'); }
+  try{ await must(sb.from('overrides').upsert({assignment_id:a.id,student_id:sid,from_num:f,to_num:t,due:dv?dueOf(dv,$('#otime').value):a.due})); await teacherLoad(); render(); toast(sName(sid)+' 학생만 바뀌었어요.'); }
   catch(e){ toast(errMsg(e)); }
 }
 function fillPins(){
